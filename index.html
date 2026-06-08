@@ -1796,30 +1796,61 @@
           drawFrameToCanvas(frameIndex);
         };
 
-        // Pré-carregamento das imagens em background
-        for (let i = 1; i <= totalFrames; i++) {
-          const img = new Image();
-          const frameNum = String(i).padStart(3, "0");
-          img.src = `./imagens/ezgif-frame-${frameNum}.png`;
-          img.onload = () => {
-            loadedFramesCount++;
-            if (loadedFramesCount === totalFrames) {
-              if (loader) {
-                loader.classList.add("loaded");
-              }
-              resizeCanvas();
-              startCanvasLoop();
-            }
-          };
-          frameImages.push(img);
-        }
+        // Pré-carregamento progressivo das imagens em background (WebP)
+        const firstImg = new Image();
+        firstImg.src = "./imagens/ezgif-frame-001.webp";
+        firstImg.onload = () => {
+          frameImages[0] = firstImg;
+          loadedFramesCount++;
+          
+          // Oculta o loader de tela cheia imediatamente após carregar o 1º frame
+          if (loader) {
+            loader.classList.add("loaded");
+          }
+          
+          resizeCanvas();
+          startCanvasLoop();
+          
+          // Carrega os frames restantes em segundo plano sem bloquear a inicialização
+          preloadRemainingFrames();
+        };
+
+        const preloadRemainingFrames = () => {
+          for (let i = 2; i <= totalFrames; i++) {
+            const img = new Image();
+            const frameNum = String(i).padStart(3, "0");
+            img.src = `./imagens/ezgif-frame-${frameNum}.webp`;
+            img.onload = () => {
+              frameImages[i - 1] = img;
+              loadedFramesCount++;
+            };
+          }
+        };
 
         window.addEventListener("resize", resizeCanvas, { passive: true });
 
         // Função para desenhar o frame no Canvas como 'cover' (preenchendo a tela)
         const drawFrameToCanvas = (index) => {
-          const img = frameImages[index];
-          if (img && img.complete) {
+          let img = frameImages[index];
+          
+          // Se o frame atual ainda não carregou, busca o frame carregado mais próximo para evitar flicker
+          if (!img || !img.complete || img.naturalWidth === 0) {
+            for (let offset = 1; offset < totalFrames; offset++) {
+              const prevIdx = (index - offset + totalFrames) % totalFrames;
+              const nextIdx = (index + offset) % totalFrames;
+              
+              if (frameImages[prevIdx] && frameImages[prevIdx].complete && frameImages[prevIdx].naturalWidth > 0) {
+                img = frameImages[prevIdx];
+                break;
+              }
+              if (frameImages[nextIdx] && frameImages[nextIdx].complete && frameImages[nextIdx].naturalWidth > 0) {
+                img = frameImages[nextIdx];
+                break;
+              }
+            }
+          }
+
+          if (img && img.complete && img.naturalWidth > 0) {
             ctx.clearRect(0, 0, canvas.width, canvas.height);
             
             const imgRatio = img.width / img.height;
